@@ -6,9 +6,7 @@ all-features = true
 [advisories]
 version = 2
 yanked = "deny"
-ignore = [
-    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 comes only from the voprf dev-dependency used by tests/voprf_interop.rs, not from any released artifact. Fix needs voprf 0.6 (pre-release)." },
-]
+ignore = []
 
 [licenses]
 version = 2

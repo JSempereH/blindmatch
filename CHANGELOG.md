@@ -20,4 +20,6 @@ First release as `blindmatch` (crate, command line tool and Python package).
   minimum batch size per message.
 - Client: public key pinning, server certificate pinning by fingerprint, connect and call
   timeouts, a cap on the server set it will download, set size padding.
-- Python bindings (PyO3, abi3 wheels for Python 3.9+) with the same options.
+- Python bindings (PyO3, abi3 wheels for Python 3.10+) with the same options.
+- Built on curve25519-dalek 5.1, which fixes RUSTSEC-2026-0620 (wrong results from the
+  AVX-512 backend on attacker-chosen points; 4.x builds were only affected on nightly).

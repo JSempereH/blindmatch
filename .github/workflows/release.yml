@@ -2,7 +2,7 @@ name: release
 
 # Push a tag vX.Y.Z (matching the version in Cargo.toml) to publish:
 #   - the crate to crates.io,
-#   - wheels (Linux, macOS, Windows; one abi3 wheel per platform, Python >= 3.9) and the
+#   - wheels (Linux, macOS, Windows; one abi3 wheel per platform, Python >= 3.10) and the
 #     sdist to PyPI,
 #   - a GitHub release with the same files.
 # Both registries use trusted publishing (OpenID Connect), so no token is stored here.

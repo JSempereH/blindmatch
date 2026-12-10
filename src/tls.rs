@@ -81,6 +81,9 @@ fn tls_error(what: &str, e: impl std::fmt::Display) -> Error {
 }
 
 fn config(tls: &ClientTls, expected: [u8; 32]) -> Result<ClientConfig> {
+    // ring, as tonic uses (feature tls-ring). rustls 0.23.48 deprecates it because ring has no
+    // post-quantum key exchange; moving both to aws-lc-rs is the way to get one.
+    #[allow(deprecated)]
     let provider = Arc::new(rustls::crypto::ring::default_provider());
     let mut roots = RootCertStore::empty();
     match &tls.ca_pem {

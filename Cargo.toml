@@ -33,7 +33,8 @@ path = "src/main.rs"
 
 [dependencies]
 clap = { version = "4.5.61", features = ["derive"] }
-curve25519-dalek = { version = "4.1.3", features = ["rand_core", "zeroize"] }
+# 5.1.0 fixes RUSTSEC-2026-0620 (AVX-512 backend).
+curve25519-dalek = { version = "5.1.0", features = ["zeroize"] }
 hyper-util = { version = "0.1.21", features = ["tokio"] }
 prost = "0.14.1"
 rand = "0.8"
@@ -60,7 +61,10 @@ tonic-prost-build = "0.14.5"
 hex = "0.4.3"
 proptest = "1.12.0"
 rcgen = "0.14.7"
-voprf = { version = "0.5.0", features = ["ristretto255", "alloc"] }
+# Pre-release: the first voprf on curve25519-dalek 5 (0.5 pulls the vulnerable 4.x).
+voprf = { version = "=0.6.0-pre.2", default-features = false, features = ["ristretto255-ciphersuite", "alloc"] }
+# voprf 0.6 takes rand_core 0.10 generators.
+rand_test = { package = "rand", version = "0.10" }
 
 # Elliptic curve arithmetic is unusably slow without optimizations, so build
 # dependencies optimized even in debug and test builds.

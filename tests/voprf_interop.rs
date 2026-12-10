@@ -3,7 +3,6 @@
 
 use blindmatch::group::{hash_to_group, verify_proof, SecretKey};
 use blindmatch::{Padding, Receiver, Sender};
-use rand::rngs::OsRng;
 use sha2::{Digest, Sha512};
 use voprf::{
     BlindedElement, EvaluationElement, Proof as VProof, Ristretto255, VoprfClient, VoprfServer,
@@ -38,7 +37,7 @@ fn our_server_is_accepted_by_voprf_client() {
 
     let blinds: Vec<_> = inputs
         .iter()
-        .map(|i| VoprfClient::<Ristretto255>::blind(i, &mut OsRng).unwrap())
+        .map(|i| VoprfClient::<Ristretto255>::blind(i, &mut rand_test::rng()).unwrap())
         .collect();
     let request: Vec<[u8; 32]> = blinds.iter().map(|b| p32(b.message.serialize())).collect();
 
@@ -86,7 +85,9 @@ fn voprf_server_is_accepted_by_our_receiver() {
         .iter()
         .map(|p| BlindedElement::deserialize(p).unwrap())
         .collect();
-    let result = server.batch_blind_evaluate(&mut OsRng, &blinded).unwrap();
+    let result = server
+        .batch_blind_evaluate(&mut rand_test::rng(), &blinded)
+        .unwrap();
     let evaluated: Vec<[u8; 32]> = result.messages.iter().map(|m| p32(m.serialize())).collect();
     let proof = p32_64(result.proof.serialize());
 
@@ -119,7 +120,7 @@ fn hash_to_group_matches_voprf_blind() {
     for input in [&b"abc"[..], b"", &[7u8; 300]] {
         let h = hash_to_group(input).compress().to_bytes();
         let blinded = BlindedElement::<Ristretto255>::deserialize(&h).unwrap();
-        let eval = server.blind_evaluate(&mut OsRng, &blinded);
+        let eval = server.blind_evaluate(&mut rand_test::rng(), &blinded);
         let ours = key.elements(&[input]).unwrap()[0];
         assert_eq!(p32(eval.message.serialize()), ours);
     }

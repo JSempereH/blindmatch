@@ -69,6 +69,7 @@
 <li><strong>Authentication of the quota identity by IP.</strong> Without an authenticator and without mutual TLS the identity is the peer IP address (IPv6 grouped by /64; behind a proxy, the forwarded address if the proxy is in <code>trusted_proxies</code>), which clients behind a shared address such as a NAT share and which an attacker with many addresses or networks can multiply. The server logs a warning when a quota is set this way. Use tokens or certificates for quotas that must hold. The quota table holds 100,000 identities; when it is full of live windows an arbitrary entry is evicted rather than refusing new clients, and the evicted client starts a fresh window.</li>
 <li><strong>Fairness in <code>swap</code>.</strong> A peer can stop once it has its own result, so that you get none, and the two passes can use different sets. Compare the sizes you both print.</li>
 <li><strong>Wiping TLS keys.</strong> Secret scalars and key files are wiped from memory, but TLS private keys are also held by rustls and tonic, which keep their own copies.</li>
+<li><strong>Post-quantum TLS.</strong> TLS uses the <code>ring</code> provider, which has no post-quantum key exchange, so recorded traffic could be decrypted by a future quantum computer. The PSI messages themselves are blinded points, but tokens and set sizes travel inside TLS.</li>
 <li><strong>Traffic analysis.</strong> Message sizes follow the set sizes unless padded. TLS does not hide them.</li>
 </ul>
 

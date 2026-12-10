@@ -395,7 +395,7 @@ impl Blinds {
             return Err(Error::Protocol("fewer evaluations than inputs".into()));
         }
         let mut inv = Zeroizing::new(self.scalars[..n].to_vec());
-        Scalar::batch_invert(&mut inv);
+        Scalar::invert_batch_alloc(&mut inv);
         evaluated[..n]
             .par_iter()
             .zip(inv.par_iter())
