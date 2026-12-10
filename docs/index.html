@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Private Set Intersection · blindmatch</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html"><img src="favicon.svg" alt="" width="24" height="24"><span>blind<i>match</i></span></a>
+<nav>
+<a href="index.html" aria-current="page">Start</a>
+<a href="usage.html">Usage</a>
+<a href="python.html">Python</a>
+<a href="how-it-works.html">How it works</a>
+<a href="security.html">Security</a>
+<a class="gh" href="https://github.com/JSempereH/blindmatch" aria-label="blindmatch on GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</nav>
+</header>
+<main>
+<h1>Find what two parties share without showing what they hold.</h1>
+<p class="lede">blindmatch is a Private Set Intersection service. One party serves a set over gRPC. Another asks which of its own items are in it. The server learns nothing about the second set except its size, and the client can check that the server answered honestly.</p>
+
+<h2>Install</h2>
+<pre><code>cargo install blindmatch     # the blindmatch command line tool
+cargo add blindmatch         # the Rust library
+pip install blindmatch       # the Python package</code></pre>
+<p>Building from source needs Rust 1.88 or newer; no system protobuf compiler is needed, the build vendors one. The Python package ships wheels for Linux, macOS and Windows and needs Python 3.9 or newer, see <a href="python.html">Python</a>.</p>
+
+<h2>Try it in one minute</h2>
+<p>Two files, one item per line.</p>
+<pre><code>printf 'alice\nbob\ncarol\n' &gt; server.txt
+printf 'bob\ncarol\ndave\n' &gt; client.txt</code></pre>
+<p>Terminal one, the sender:</p>
+<pre><code>blindmatch serve server.txt --address 127.0.0.1:50051 --insecure</code></pre>
+<p>Terminal two, the receiver:</p>
+<pre><code>blindmatch intersect client.txt --server 127.0.0.1:50051 --insecure
+bob
+carol</code></pre>
+<p class="note"><code>--insecure</code> means plaintext. It exists for local tests. Real deployments use TLS, see <a href="usage.html#tls">Usage</a>.</p>
+
+<h2>From Rust</h2>
+<pre><code>use blindmatch::{ClientSecurity, PsiClient, PsiServer, Security, ServerConfig};
+
+#[tokio::main]
+async fn main() -&gt; blindmatch::Result&lt;()&gt; {
+    let server = PsiServer::new(&amp;["alice", "bob", "carol"], ServerConfig::new(Security::Insecure))?;
+    // Bind before spawning, so the server is listening when the client connects.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:50051").await?;
+    tokio::spawn(server.serve_listener(listener, std::future::pending()));
+
+    let mut client = PsiClient::connect("127.0.0.1:50051", ClientSecurity::Insecure).await?;
+    let common = client.intersect(&amp;["bob", "carol", "dave"]).await?;   // bob, carol
+    let n = client.cardinality(&amp;["bob", "carol", "dave"]).await?;      // 2
+    Ok(())
+}</code></pre>
+
+<h2>From Python</h2>
+<pre><code>import blindmatch
+
+with blindmatch.Server(["alice", "bob", "carol"], insecure=True) as server:
+    port = server.start()
+    with blindmatch.Client.connect(f"127.0.0.1:{port}", insecure=True) as client:
+        client.intersect(["bob", "carol", "dave"])     # [b'bob', b'carol']
+        client.cardinality(["bob", "carol", "dave"])   # 2</code></pre>
+
+<h2>What you get</h2>
+<table>
+<tr><th>Operation</th><th>Receiver learns</th><th>Sender learns</th><th>Server checked</th></tr>
+<tr><td><code>intersect</code></td><td>The common items, and the size of the sender set</td><td>The size of the receiver set</td><td>Yes, every response carries a proof</td></tr>
+<tr><td><code>cardinality</code></td><td>How many items are common, and the size of the sender set</td><td>The size of the receiver set</td><td>No proof, and it hides the items only from receivers that follow the protocol (<a href="security.html#limits">why</a>)</td></tr>
+</table>
+<p>Around that core: TLS and mutual TLS, bearer tokens, per client quotas, an audit log, set size padding, a pinnable public key, timeouts and concurrency limits. See <a href="usage.html">Usage</a> for how to use them and <a href="security.html">Security</a> for what they protect against.</p>
+
+<div class="pager"><span></span><a href="usage.html">Usage &rarr;</a></div>
+
+</main>
+<footer>MIT License. blindmatch is a small library; read the source, it fits in one sitting.</footer>
+</body>
+</html>

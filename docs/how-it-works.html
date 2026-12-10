@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How it works · blindmatch</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html"><img src="favicon.svg" alt="" width="24" height="24"><span>blind<i>match</i></span></a>
+<nav>
+<a href="index.html">Start</a>
+<a href="usage.html">Usage</a>
+<a href="python.html">Python</a>
+<a href="how-it-works.html" aria-current="page">How it works</a>
+<a href="security.html">Security</a>
+<a class="gh" href="https://github.com/JSempereH/blindmatch" aria-label="blindmatch on GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</nav>
+</header>
+<main>
+<h1>How it works</h1>
+<p class="lede">Each party hides its items behind a secret exponent. Because exponents commute, double hidden values match exactly when the original items match. A short proof shows the server used only its one key.</p>
+
+<h2>The idea in one paragraph</h2>
+<p>Hash every item to a point on an elliptic curve. The sender multiplies its points by a secret number <em>k</em>. The receiver multiplies each of its points by a fresh random number <em>r</em> and sends them over. The sender multiplies those by <em>k</em>, returns them, and proves it used the same <em>k</em> behind its public key <em>k</em>·G for all of them. The receiver checks the proof, removes <em>r</em>, and is left with <em>k</em> times the hash of each of its items. It compares these with the sender's points. Equal points mean equal items. Everything else looks random to the party that sees it.</p>
+<p>This is the verifiable oblivious PRF of <a href="https://www.rfc-editor.org/rfc/rfc9497">RFC 9497</a> (mode VOPRF, ristretto255 with SHA-512), used as a PSI. The sender's set elements are the PRF evaluated on its items, and the receiver gets the PRF evaluated on its own items without revealing them.</p>
+
+<h2>Protocol</h2>
+<figure>
+<svg viewBox="0 0 640 330" role="img" aria-label="Message flow between receiver and sender" font-family="Helvetica, Arial, sans-serif" font-size="13">
+  <g stroke="currentColor" fill="none" stroke-width="1.5">
+    <line x1="110" y1="50" x2="110" y2="315"/>
+    <line x1="530" y1="50" x2="530" y2="315"/>
+    <line x1="530" y1="95" x2="114" y2="95"/><polyline points="124,90 114,95 124,100"/>
+    <line x1="114" y1="170" x2="526" y2="170"/><polyline points="516,165 526,170 516,175"/>
+    <line x1="530" y1="235" x2="114" y2="235"/><polyline points="124,230 114,235 124,240"/>
+  </g>
+  <g fill="currentColor">
+    <text x="110" y="30" text-anchor="middle" font-weight="700">RECEIVER</text>
+    <text x="110" y="46" text-anchor="middle" font-size="11" opacity="0.7">holds X</text>
+    <text x="530" y="30" text-anchor="middle" font-weight="700">SENDER</text>
+    <text x="530" y="46" text-anchor="middle" font-size="11" opacity="0.7">holds Y, secret k, public key K = k·G</text>
+    <text x="320" y="82" text-anchor="middle">1. setup: K, and k·H(y) for each y in Y</text>
+    <text x="320" y="157" text-anchor="middle">2. request: rᵢ·H(xᵢ), fresh random rᵢ per item</text>
+    <text x="320" y="222" text-anchor="middle">3. response: k·rᵢ·H(xᵢ), plus a DLEQ proof per batch</text>
+    <text x="110" y="268" text-anchor="start" font-size="12">4. verify the proof against K, then rᵢ⁻¹·(k·rᵢ·H(xᵢ)) = k·H(xᵢ);</text>
+    <text x="110" y="286" text-anchor="start" font-size="12">    keep xᵢ if that point is in the setup</text>
+  </g>
+</svg>
+<figcaption>One run of the protocol. H maps bytes to a curve point, k and rᵢ are random scalars.</figcaption>
+</figure>
+
+<h2>Step by step</h2>
+<ol>
+<li><strong>Hash to the group.</strong> <code>H(x)</code> is the RFC 9497 <code>HashToGroup</code>: <code>expand_message_xmd</code> with SHA-512 and a domain tag (RFC 9380), then the ristretto255 element derivation (RFC 9496). Nobody knows its discrete logarithm.</li>
+<li><strong>Setup.</strong> The sender holds a secret scalar <em>k</em> and publishes <em>K</em> = <em>k</em>·G and <code>k·H(y)</code> for every <em>y</em>, sorted so order reveals nothing. This depends only on the sender set, so it is computed once and served to any number of receivers.</li>
+<li><strong>Request.</strong> For each item the receiver picks a random scalar <em>r</em> and sends <code>r·H(x)</code>, uniformly random to anyone who does not know <em>r</em>. Items are sent in batches of 16384.</li>
+<li><strong>Response.</strong> The sender validates each point (a canonical ristretto255 encoding, not the identity), multiplies by <em>k</em>, and returns the results with one batched DLEQ proof per batch.</li>
+<li><strong>Verify and finish.</strong> The receiver verifies each proof against <em>K</em>, multiplies by <em>r</em>⁻¹ to cancel the blind, and tests each <code>k·H(x)</code> for membership in the setup.</li>
+</ol>
+
+<h2>The proof</h2>
+<p>A DLEQ (discrete logarithm equality) proof shows that the same <em>k</em> links two pairs of points: <em>K</em> = <em>k</em>·G, and <code>Dᵢ = k·Cᵢ</code> for every element of the batch. blindmatch uses the batched form of RFC 9497, section 2.2: the verifier derives random coefficients <code>dᵢ</code> from a hash of the batch, and one Schnorr style proof of 64 bytes covers the combined points <code>Σ dᵢ·Cᵢ</code> and <code>Σ dᵢ·Dᵢ</code>. Verification costs two multi scalar multiplications over the batch, a small fraction of the cost of computing it.</p>
+<p>Without it, a dishonest server could answer different items with different keys, for example to force a match or hide one. With it, such an answer fails verification and the call returns an error.</p>
+
+<h2>Cardinality only</h2>
+<p>With <code>RevealShuffled</code> the sender shuffles the response across the whole request, so the receiver can count matches but cannot tell which of its items they belong to. That requires one blind shared by all items (otherwise the receiver could not tell which answer goes with which blind), and the shuffle also hides the pairing a proof would need. So this mode has no proofs.</p>
+<p>The server cannot check that the blind is really shared. A receiver that uses a different blind <em>r<sub>i</sub></em> per item can multiply every shuffled answer by every <em>r<sub>i</sub></em><sup>-1</sup> and look the results up in the setup: a hit tells it that item <em>i</em> matched. So the shuffle hides the matches only from receivers that follow the protocol. See <a href="security.html#limits">Security</a>.</p>
+
+<h2>Keys</h2>
+<p>The sender key <em>k</em> is generated at startup and whenever <code>update_items</code> is called, unless a fixed key is configured. Its public key <em>K</em> travels in every <code>Reveal</code> message, so a receiver can never combine a setup from one key with a response from another. Receivers may pin <em>K</em> to know which key they are talking to.</p>
+
+<h2>Layout of the code</h2>
+<table>
+<tr><th>File</th><th>Role</th></tr>
+<tr><td><code>src/group.rs</code></td><td>RFC 9497 primitives: hash to group, blinding, evaluation, DLEQ proofs (curve25519-dalek, parallel with rayon)</td></tr>
+<tr><td><code>src/protocol.rs</code></td><td><code>Sender</code> and <code>Receiver</code>, padding, no I/O</td></tr>
+<tr><td><code>src/server.rs</code>, <code>src/client.rs</code></td><td>gRPC wrappers (tonic) with streaming, limits and verification</td></tr>
+<tr><td><code>src/access.rs</code></td><td>Authenticators, quotas, client identity</td></tr>
+<tr><td><code>src/main.rs</code></td><td>Command line</td></tr>
+<tr><td><code>bindings/python/</code></td><td>Python package (PyO3, maturin)</td></tr>
+<tr><td><code>proto/blindmatch/v1/psi.proto</code></td><td>Wire contract</td></tr>
+</table>
+<p>The approach is the classic Diffie-Hellman PSI of Meadows (1986) and Huberman, Franklin and Hogg (1999), the same family used by the OpenMined PSI library, with the oblivious PRF formalization of RFC 9497 and its verifiable mode.</p>
+
+<div class="pager"><a href="python.html">&larr; Python</a><a href="security.html">Security &rarr;</a></div>
+
+</main>
+<footer>MIT License. blindmatch is a small library; read the source, it fits in one sitting.</footer>
+</body>
+</html>

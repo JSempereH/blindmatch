@@ -1,0 +1,69 @@
+syntax = "proto3";
+
+package blindmatch.v1;
+
+// Private Set Intersection built on the verifiable oblivious PRF of RFC 9497,
+// ciphersuite ristretto255-SHA512, mode VOPRF.
+//
+// Roles:
+//   Sender   (the gRPC server) holds a set Y and learns nothing about the client set.
+//   Receiver (the gRPC client) holds a set X and learns X ∩ Y (or only its size).
+//
+// A full run is:
+//   1. GetInfo           check the suite and read the sender public key pk = k*G.
+//   2. GetSetup          download k*H(y) for every y in Y, together with pk.
+//   3. Reveal            upload r*H(x) for every x in X in batches, receive k*r*H(x) in
+//                        the same batches, each with a DLEQ proof against pk (RFC 9497
+//                        section 2.2). The receiver verifies every proof.
+//      RevealShuffled    same with one shared blind and a shuffled response, no proofs.
+//                        Only the size of the intersection can be learned, by a
+//                        receiver that really uses one shared blind.
+//   4. The receiver computes r^-1 * (k*r*H(x)) = k*H(x) and looks it up in the setup.
+//
+// All points are 32 byte canonical ristretto255 encodings of non identity elements.
+service Psi {
+  rpc GetInfo(GetInfoRequest) returns (GetInfoResponse);
+  rpc GetSetup(GetSetupRequest) returns (stream GetSetupResponse);
+  rpc Reveal(stream RevealRequest) returns (stream RevealResponse);
+  rpc RevealShuffled(stream RevealRequest) returns (stream RevealResponse);
+}
+
+message GetInfoRequest {}
+
+message GetInfoResponse {
+  // Cipher suite identifier, e.g. "blindmatch-v1-voprf-ristretto255-sha512".
+  string suite = 1;
+  // Number of elements in the sender set, including any padding.
+  uint64 set_size = 2;
+  // Largest number of points a receiver may send in one Reveal call.
+  uint64 max_request_size = 3;
+  // The sender public key k*G. Receivers may pin it out of band.
+  bytes public_key = 4;
+}
+
+message GetSetupRequest {}
+
+message GetSetupResponse {
+  // The sender public key. It changes whenever the sender key changes.
+  bytes public_key = 1;
+  // Total number of elements in the stream. Same value in every message.
+  uint64 total = 2;
+  // k*H(y), sorted ascending across the whole stream.
+  repeated bytes elements = 3;
+}
+
+message RevealRequest {
+  // The public key obtained from GetSetup. Must be set in every message.
+  bytes public_key = 1;
+  // Blinded elements. Between 1 and 65535 per message. Every message except the last must
+  // hold at least 16384 points (one full batch), otherwise the call fails with
+  // INVALID_ARGUMENT: each message costs the server a proof.
+  repeated bytes points = 2;
+}
+
+message RevealResponse {
+  // Evaluated elements: one response message per request message, same order.
+  repeated bytes points = 1;
+  // 64 byte batched DLEQ proof (c || s) covering this message. Empty for RevealShuffled.
+  bytes proof = 2;
+}

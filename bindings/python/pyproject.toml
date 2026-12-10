@@ -1,0 +1,39 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "blindmatch"
+dynamic = ["version"] # from the workspace Cargo.toml
+description = "Private Set Intersection with verifiable servers, as a gRPC service. Python bindings for the Rust library."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+keywords = ["psi", "private set intersection", "oprf", "privacy", "cryptography"]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Rust",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3 :: Only",
+    "Topic :: Security :: Cryptography",
+    "Typing :: Typed",
+]
+
+[project.urls]
+Homepage = "https://jsempereh.github.io/blindmatch/"
+Documentation = "https://jsempereh.github.io/blindmatch/python.html"
+Repository = "https://github.com/JSempereH/blindmatch"
+
+[project.optional-dependencies]
+test = ["pytest>=7", "cryptography>=41"]
+
+[tool.maturin]
+python-source = "python"
+module-name = "blindmatch._native"
+features = ["pyo3/extension-module"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

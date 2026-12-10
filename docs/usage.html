@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Usage · blindmatch</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html"><img src="favicon.svg" alt="" width="24" height="24"><span>blind<i>match</i></span></a>
+<nav>
+<a href="index.html">Start</a>
+<a href="usage.html" aria-current="page">Usage</a>
+<a href="python.html">Python</a>
+<a href="how-it-works.html">How it works</a>
+<a href="security.html">Security</a>
+<a class="gh" href="https://github.com/JSempereH/blindmatch" aria-label="blindmatch on GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</nav>
+</header>
+<main>
+<h1>Usage</h1>
+<p class="lede">Four ways in: the command line, the Rust library, the Python package, or the gRPC API.</p>
+
+<h2>Roles</h2>
+<p>The <strong>sender</strong> is the gRPC server and holds a set. The <strong>receiver</strong> is the client, holds another set, and gets the result. Items are bytes, and the command line reads UTF-8 lines. Normalize identifiers (case, whitespace, formatting) before use, because <code>"Bob"</code> and <code>"bob"</code> are different items.</p>
+
+<h2>Command line</h2>
+<pre><code>blindmatch serve SET_FILE
+    [--address HOST:PORT] [--insecure | --cert C --key K [--client-ca CA]]
+    [--key-file F] [--tokens-file F] [--trusted-proxy NET]...
+    [--quota-items N --quota-window-secs S]
+    [--pad-multiple M | --pad-exact N] [--max-request-size N]
+    [--request-timeout-secs S] [--max-concurrent N] [--max-concurrent-per-client N]
+    [--setup-quota N --setup-quota-window-secs S] [--no-intersect | --no-cardinality]
+
+blindmatch intersect SET_FILE --server HOST:PORT
+    [--insecure | [--ca CA] [--cert C --key K] [--server-fingerprint HEX]]
+    [--pin-public-key HEX] [--pad-multiple M | --pad-exact N] [--cardinality]
+
+blindmatch swap SET_FILE --peer HOST:PORT
+    [--listen HOST:PORT] [--insecure | --cert C --key K --ca CA [--peer-fingerprint HEX]]
+    [--key-file F] [--pin-public-key HEX] [--pad-multiple M | --pad-exact N]
+    [--max-peer-items N] [--wait-secs S]
+
+blindmatch token</code></pre>
+<ul>
+<li>Set files hold one item per line; <code>-</code> reads stdin. Blank lines are skipped.</li>
+<li><code>serve</code> prints the server public key and logs one audit line per call to stderr (<code>RUST_LOG</code> sets the level).</li>
+<li>The default address is <code>[::]:50051</code> with TLS and <code>127.0.0.1:50051</code> with <code>--insecure</code>.</li>
+<li>A tokens file holds <code>client_id token</code> lines. Tokens need at least 32 characters and must be unique; <code>blindmatch token</code> prints a random one (<code>echo "acme $(blindmatch token)" &gt;&gt; tokens</code>).</li>
+<li>The client reads its bearer token from <code>BLINDMATCH_TOKEN</code>, so it stays out of process listings. Tokens are refused in plaintext except on loopback.</li>
+<li><code>--server-fingerprint</code> accepts only that server certificate (SHA-256 of its DER, as <code>openssl x509 -noout -fingerprint -sha256</code> prints it), on top of the CA and host name checks.</li>
+</ul>
+
+<h2 id="swap">Two peers, both learn the result</h2>
+<p>Run <code>blindmatch swap</code> on both sides, in any order, within <code>--wait-secs</code>. Each side serves its set to the peer and intersects with the peer's set, so both print the intersection. It uses mutual TLS: your certificate identifies you as server and client, and <code>--ca</code> is the CA that signed the peer's. Each side prints its certificate fingerprint; exchange them and pass the peer's as <code>--peer-fingerprint</code>. It is checked in both directions: your server accepts only the peer's certificate, and your client connects only to a server presenting it. Without it, any certificate from that CA is accepted. Your server answers one verified reveal call of at most <code>--max-peer-items</code> items and refuses everything else.</p>
+<pre><code>blindmatch swap mine.txt --listen [::]:50051 --peer bob.example.com:50051 \
+    --cert me.pem --key me.key --ca ca.pem --peer-fingerprint 3f9a...</code></pre>
+<p>The two passes are independent: a dishonest peer can use a different set in each, or stop after its own pass so that you get nothing. Compare the sizes you both print, and use one-way <code>serve</code> and <code>intersect</code> when only one side needs the answer.</p>
+
+<h2 id="tls">TLS and authentication</h2>
+<p>There is no default transport: you must choose <code>Security::Tls</code> or <code>Security::Insecure</code> explicitly. Plaintext is for local tests. To authenticate receivers by certificate, require client certificates (mutual TLS) by setting <code>client_ca_pem</code>.</p>
+<pre><code>let tls = ServerTls {
+    cert_pem: std::fs::read("server.pem")?,
+    key_pem: std::fs::read("server.key")?,
+    client_ca_pem: Some(std::fs::read("clients-ca.pem")?),   // None: no client certificates
+};
+let server = PsiServer::new(&amp;items, ServerConfig::new(Security::Tls(tls)))?;
+
+let client = PsiClient::connect("psi.example.com:50051", ClientSecurity::Tls(ClientTls {
+    ca_pem: Some(std::fs::read("server-ca.pem")?),           // None: system trust store
+    cert_pem: Some(std::fs::read("client.pem")?),
+    key_pem: Some(std::fs::read("client.key")?),
+    server_cert_sha256: None,                                // Some(fingerprint): pin the certificate
+})).await?;</code></pre>
+
+<h2 id="access">Access control: who may ask, and how much</h2>
+<p>PSI reveals the intersection, so anyone allowed to query can probe the server set one guess at a time. Bound that with an identity and a quota.</p>
+<pre><code>let mut config = ServerConfig::new(Security::Tls(tls));
+// Identity: bearer tokens (client id, token). Without an authenticator, the identity is
+// the client certificate fingerprint under mutual TLS, otherwise the peer IP address.
+// Tokens need at least 32 characters (MIN_TOKEN_LEN) and must be unique, or this fails.
+config.authenticator = Some(Authenticator::bearer([("acme".into(), token)])?);
+// Behind a load balancer, trust its x-forwarded-for so IP identities are per client.
+config.trusted_proxies = vec!["10.0.0.0/8".parse()?];
+// At most 50,000 items per identity per hour, counted across all calls.
+config.quota = Some(Quota { max_items: 50_000, window: Duration::from_secs(3600) });
+config.max_request_size = 20_000;          // per call
+config.request_timeout = Duration::from_secs(120);
+config.max_concurrent_requests = 8;        // per kind (setup, reveal); more get UNAVAILABLE
+config.max_concurrent_per_client = 2;      // per identity; more get RESOURCE_EXHAUSTED
+// Setup downloads per identity (default 60 per hour; None removes the limit).
+config.setup_quota = Some(Quota { max_items: 10, window: Duration::from_secs(3600) });
+config.allow_cardinality = false;          // serve only the verified intersection</code></pre>
+<p>The timeout covers the whole call, including the time the client takes to read, so a client that stops reading loses its slot. <code>allow_intersect = false</code> restricts only clients that follow the protocol to the count (<a href="security.html#limits">why</a>). <code>max_reveal_calls</code> caps reveal calls over the life of the server; <code>blindmatch swap</code> sets it to 1. Every <code>intersect</code> or <code>cardinality</code> call downloads the setup once, so <code>setup_quota</code> also caps calls per identity: raise it if your clients query often (<code>--setup-quota 0</code> turns it off).</p>
+<p>For custom schemes (JWT, API gateway headers) build an <code>Authenticator::new(|ctx| ...)</code> that inspects the request metadata and peer certificate and returns the client identity or a <code>tonic::Status</code>. Every call is logged under the target <code>blindmatch::audit</code> with the client identity, the RPC, the item count and the outcome (denials are warnings).</p>
+<p>The client sends credentials with <code>ClientOptions::headers</code>, for example <code>("authorization", "Bearer ...")</code>.</p>
+
+<h2 id="pinning">Public keys, pinning and key persistence</h2>
+<p>Every response is checked against the server public key, which proves the server used one consistent secret key. To also prove <em>which</em> key, pin the public key you obtained out of band (<code>blindmatch serve</code> prints it, and <code>PsiServer::public_key()</code> returns it).</p>
+<pre><code>let options = ClientOptions { pinned_public_key: Some(expected_key), ..Default::default() };
+let client = PsiClient::connect_with(target, security, options).await?;   // PublicKeyMismatch otherwise</code></pre>
+<p>By default the server makes a fresh key whenever it starts and whenever <code>update_items</code> is called, so the public key changes and pinning is not possible. For a stable key set <code>ServerConfig::secret_key</code> (or <code>blindmatch serve --key-file</code>, which creates a 0600 file and refuses to read one that others can read). The trade-off: with a stable key, a receiver that downloads the setup twice can compare the two and see how the set changed. Choose a stable key when pinning matters more than hiding changes.</p>
+
+<h2 id="padding">Hiding set sizes</h2>
+<p>Both sizes are visible by default. Padding adds dummy elements that cannot be told apart from real ones and never match anything.</p>
+<pre><code>config.padding = Padding::Multiple(1024);       // server: round up to a multiple of 1024
+ClientOptions { padding: Padding::Exact(5000), ..Default::default() }   // client: always 5000</code></pre>
+<p>Padded requests count against quotas and request limits. A target smaller than the real set is an error.</p>
+
+<h2>Rust API</h2>
+<p>Items are anything that implements <code>AsRef&lt;[u8]&gt;</code> (<code>&amp;str</code>, <code>String</code>, <code>Vec&lt;u8&gt;</code>).</p>
+<h3><code>PsiServer::new(items, ServerConfig) -&gt; Result&lt;PsiServer&gt;</code></h3>
+<p><code>serve(addr)</code> binds and runs until the process ends. <code>serve_listener(listener, shutdown)</code> serves on a socket you already bound until <code>shutdown</code> completes; bind first when a client in the same program connects right away (use port 0 and <code>local_addr()</code> in tests). The server is cheap to clone and clones share state: keep one to call <code>update_items(items)</code>, which swaps the set (and, unless a <code>secret_key</code> is configured, the key). Calls in flight finish with the old set.</p>
+<h3><code>PsiClient::connect(target, ClientSecurity)</code> and <code>connect_with(target, security, ClientOptions)</code></h3>
+<p><code>intersect(&amp;items)</code> returns the items also held by the server, in your order, duplicates removed. <code>cardinality(&amp;items)</code> returns only the count. <code>ClientOptions</code> holds <code>pinned_public_key</code>, <code>padding</code>, <code>max_server_set_size</code> (the client refuses to download more), <code>headers</code>, <code>connect_timeout</code> (default 10 s) and <code>request_timeout</code> (default 10 min, the whole call), after which the call fails with <code>Error::Timeout</code>.</p>
+<h3>Errors</h3>
+<table>
+<tr><th><code>blindmatch::Error</code></th><th>Meaning</th></tr>
+<tr><td><code>Verification</code></td><td>The server's response does not match its public key. Do not trust the result.</td></tr>
+<tr><td><code>PublicKeyMismatch</code></td><td>The server's key is not the pinned one.</td></tr>
+<tr><td><code>Protocol</code>, <code>InvalidPoint</code></td><td>The peer broke the protocol.</td></tr>
+<tr><td><code>RequestTooLarge</code>, <code>ServerSetTooLarge</code>, <code>PaddingTooSmall</code></td><td>A size limit or padding target was exceeded.</td></tr>
+<tr><td><code>Rpc(Status)</code></td><td>A gRPC status, see <a href="#status">status codes</a>.</td></tr>
+<tr><td><code>Transport</code>, <code>Io</code></td><td>The connection or a file failed.</td></tr>
+</table>
+<h3><code>Sender</code> and <code>Receiver</code></h3>
+<p>The same protocol without any network, for embedding in your own transport. See <a href="how-it-works.html">How it works</a> for the message flow.</p>
+<pre><code>use blindmatch::{Padding, Receiver, Sender};
+
+let sender = Sender::new(&amp;["a", "b"])?;
+let receiver = Receiver::new(&amp;["b", "c"], Padding::None)?;
+let responses: Vec&lt;_&gt; = receiver.batches().map(|b| sender.reveal(b)).collect::&lt;Result&lt;_, _&gt;&gt;()?;
+let common = receiver.intersection(sender.public_key(), sender.elements(), &amp;responses)?;   // ["b"]</code></pre>
+
+<h2 id="grpc">gRPC API</h2>
+<p>The contract is <a href="https://github.com/JSempereH/blindmatch/blob/main/proto/blindmatch/v1/psi.proto"><code>proto/blindmatch/v1/psi.proto</code></a>. Generate stubs for any language with <code>protoc</code> or <code>buf</code>. Points are 32 byte ristretto255 encodings. The stubs only carry messages: the receiver must also implement RFC 9497 blinding, DLEQ verification and unblinding with byte for byte identical results. Prefer the Rust or Python receiver over a reimplementation.</p>
+<table>
+<tr><th>RPC</th><th>Purpose</th></tr>
+<tr><td><code>GetInfo</code></td><td>Suite identifier, set size, request limit and the server public key.</td></tr>
+<tr><td><code>GetSetup</code></td><td>Server stream of the sender elements <code>k*H(y)</code>, with the public key.</td></tr>
+<tr><td><code>Reveal</code></td><td>Bidirectional stream. Send blinded points in batches (at most 65535 per message) with the public key, receive one response per batch with its DLEQ proof.</td></tr>
+<tr><td><code>RevealShuffled</code></td><td>Same with one shared blind and a shuffled response, without proofs. Used for cardinality.</td></tr>
+</table>
+<table id="status">
+<tr><th>Status code</th><th>When</th></tr>
+<tr><td><code>UNAUTHENTICATED</code></td><td>Missing or wrong credentials.</td></tr>
+<tr><td><code>PERMISSION_DENIED</code></td><td>The mode is disabled, the reveal call budget is used up, or (in <code>swap</code>) the certificate is not the peer's.</td></tr>
+<tr><td><code>RESOURCE_EXHAUSTED</code></td><td>Over the request limit, the item quota or the setup download quota, or too many open calls from this client.</td></tr>
+<tr><td><code>UNAVAILABLE</code></td><td>The server is busy. Retry later.</td></tr>
+<tr><td><code>DEADLINE_EXCEEDED</code></td><td>The call ran longer than the request timeout.</td></tr>
+<tr><td><code>FAILED_PRECONDITION</code></td><td>The public key changed. Fetch the setup again.</td></tr>
+<tr><td><code>INVALID_ARGUMENT</code></td><td>An invalid point or message, an empty message, or a short message that is not the last one.</td></tr>
+</table>
+
+<h2>Performance</h2>
+<p>Cost is linear in the number of items and spread across all cores. Measured with <code>cargo run --release --example bench -- 50000</code> on a shared, loaded 8 thread machine, so the numbers are pessimistic:</p>
+<table>
+<tr><th>Step (50,000 items)</th><th>1 thread</th><th>8 threads</th></tr>
+<tr><td>Sender setup (once per set)</td><td>12.1 s</td><td>3.0 s</td></tr>
+<tr><td>Receiver blinds its items</td><td>12.6 s</td><td>3.2 s</td></tr>
+<tr><td>Sender evaluates, no proof</td><td>10.1 s</td><td>2.7 s</td></tr>
+<tr><td>Sender evaluates and proves</td><td>11.8 s</td><td>3.1 s</td></tr>
+<tr><td>Receiver verifies and unblinds</td><td>14.3 s</td><td>4.2 s</td></tr>
+</table>
+<p>About 0.06 ms per item and step on eight threads; the proofs add about 17 percent to the server's work. The setup is computed once per set, so each further receiver costs one evaluation per receiver item. Traffic is 32 bytes per sender item for the setup, 32 bytes per receiver item each way, and 64 bytes per batch of 16,384 for the proof. <code>RAYON_NUM_THREADS</code> limits the thread count.</p>
+
+<h2>Development</h2>
+<pre><code>cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo run --release --example bench -- 100000
+cd bindings/python &amp;&amp; maturin develop &amp;&amp; python -m pytest
+make docs        # serve these pages locally</code></pre>
+<p>Changing <code>proto/blindmatch/v1/psi.proto</code> regenerates the Rust types on the next build. CI also runs <code>cargo deny</code> (advisories, licenses, sources) every week.</p>
+
+<div class="pager"><a href="index.html">&larr; Start</a><a href="python.html">Python &rarr;</a></div>
+
+</main>
+<footer>MIT License. blindmatch is a small library; read the source, it fits in one sitting.</footer>
+</body>
+</html>

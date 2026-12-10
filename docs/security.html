@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Security · blindmatch</title>
+<link rel="icon" href="favicon.ico" sizes="any">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+<a class="brand" href="index.html"><img src="favicon.svg" alt="" width="24" height="24"><span>blind<i>match</i></span></a>
+<nav>
+<a href="index.html">Start</a>
+<a href="usage.html">Usage</a>
+<a href="python.html">Python</a>
+<a href="how-it-works.html">How it works</a>
+<a href="security.html" aria-current="page">Security</a>
+<a class="gh" href="https://github.com/JSempereH/blindmatch" aria-label="blindmatch on GitHub" title="GitHub"><svg viewBox="0 0 16 16" width="18" height="18" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg></a>
+</nav>
+</header>
+<main>
+<h1>Security</h1>
+<p class="lede">What blindmatch protects, how that was checked, and what it deliberately does not do.</p>
+
+<h2>Threat model</h2>
+<p>The protocol is secure against <strong>semi-honest</strong> parties under the One-More Gap Computational Diffie-Hellman assumption in ristretto255, the assumption RFC 9497 (section 7.2) relies on for OPRF and VOPRF, with the hash modeled as a random oracle. Both sides follow the protocol but try to learn more from what they see. The sender only ever sees uniformly random curve points, so it learns the size of the receiver set (or its padded size) and nothing else. The receiver learns the intersection and the size of the sender set.</p>
+<p>On top of that the receiver does not have to trust the sender: every <code>intersect</code> response is verified with a DLEQ proof, so a sender that answers with anything other than its one key is detected. Pin the public key to also know which key it is.</p>
+
+<h2>Primitives</h2>
+<table>
+<tr><th>Item</th><th>Choice</th></tr>
+<tr><td>Protocol</td><td>RFC 9497 VOPRF, ristretto255-SHA512, mode 0x01, with batched DLEQ proofs</td></tr>
+<tr><td>Group</td><td>ristretto255: a prime order group with no cofactor, about 128 bit security</td></tr>
+<tr><td>Implementation</td><td><code>curve25519-dalek</code>. Operations on secrets (scalar multiplication) are constant time. Variable time multi scalar multiplication is used only on public values (proof verification and the composites of a batch).</td></tr>
+<tr><td>Hash to group</td><td><code>expand_message_xmd</code> with SHA-512 and a domain tag, then the RFC 9496 element derivation</td></tr>
+<tr><td>Scalars</td><td>512 bits from the operating system RNG reduced modulo the group order, never zero. Keys, blinds and proof nonces are wiped from memory on drop (best effort: copies the compiler leaves on the stack are not tracked).</td></tr>
+<tr><td>Point validation</td><td>Every received point must be a canonical ristretto255 encoding and not the identity, otherwise the call fails. Because the group has no small subgroups, invalid curve and small subgroup attacks on the secret key do not apply.</td></tr>
+<tr><td>Transport</td><td>TLS or mutual TLS (rustls) through tonic. Plaintext requires an explicit choice.</td></tr>
+<tr><td>Unsafe code</td><td>The library forbids it (<code>#![forbid(unsafe_code)]</code>). The Python layer uses PyO3.</td></tr>
+</table>
+
+<h2>Risks and the tools against them</h2>
+<table>
+<tr><th>Risk</th><th>What blindmatch does</th></tr>
+<tr><td>A server cheats: answers items with different keys, or forges matches</td><td>A batched DLEQ proof per response batch, verified before any result is used. Optional public key pinning.</td></tr>
+<tr><td>A client guesses identifiers one by one (low entropy items such as phone numbers or national ID numbers)</td><td>Authentication (bearer tokens, mutual TLS or your own <code>Authenticator</code>), per identity quotas over a time window, a per call request limit, and an audit log. The server key is secret, so guessing is online only and every guess is counted.</td></tr>
+<tr><td>The sizes of the sets reveal something</td><td>Optional padding with indistinguishable dummy elements on both sides.</td></tr>
+<tr><td>A client exhausts the server</td><td>Per call and per window item limits. A timeout on every setup download and reveal call, which also covers the time the client takes to read, so a client that stops reading cannot hold a slot. Separate caps on concurrent setup and reveal calls (the rest get <code>UNAVAILABLE</code>) and a cap per client identity (default 2, the rest get <code>RESOURCE_EXHAUSTED</code>), so one client cannot take every slot. A setup download returns 32 bytes per element for a request of a few bytes, so downloads are rate limited per identity (default 60 per hour). Only the last message of a reveal call may be shorter than a full batch and none may be empty, so a client cannot make the server build a proof per point. HTTP/2 stream and keepalive limits.</td></tr>
+<tr><td>A malicious or dead server exhausts the client</td><td><code>max_server_set_size</code> bounds the setup the client will download, and sizes are checked against what the server announced. A connect timeout (10 s), a timeout on the whole call (10 min) and HTTP/2 keepalives stop a server that stalls from hanging the client.</td></tr>
+<tr><td>A stale or swapped key mixes setups and responses</td><td>The public key travels in every message and is checked, a mismatch is <code>FAILED_PRECONDITION</code>.</td></tr>
+<tr><td>Secrets leak from disk</td><td>Keys are in memory only unless you configure a key file. <code>blindmatch serve</code> creates it with mode 0600 and refuses key, token and TLS key files that group or others can read (checked on the opened file, so it cannot be swapped between check and read).</td></tr>
+<tr><td>Credentials in plaintext</td><td>The command line refuses <code>--tokens-file</code> with <code>--insecure</code> on a non loopback address, and refuses to send <code>BLINDMATCH_TOKEN</code> in plaintext to a non loopback server. With <code>--insecure</code> the default listen address is loopback. The library logs a warning in both cases.</td></tr>
+<tr><td>A <code>swap</code> peer takes more than its turn, or someone else poses as the peer</td><td>The <code>swap</code> server answers one verified reveal call and refuses the rest, refuses cardinality, and caps the peer's items (<code>--max-peer-items</code>). With <code>--peer-fingerprint</code> only the peer's certificate is accepted, in both directions: by your server when the peer connects, and by your client when it connects to the peer.</td></tr>
+<tr><td>A server impersonated with another certificate from the same CA</td><td>Clients can pin the server certificate by its SHA-256 fingerprint (<code>server_cert_sha256</code>, <code>--server-fingerprint</code>), checked after the usual chain and host name checks.</td></tr>
+<tr><td>Weak or guessable tokens</td><td>Tokens shorter than 32 characters, with spaces or control characters, or shared by two clients are refused at startup. <code>blindmatch token</code> prints 256 random bits. Tokens are hashed and compared in constant time, visiting every entry.</td></tr>
+<tr><td>Every client behind a load balancer shares one IP identity</td><td><code>trusted_proxies</code> (<code>--trusted-proxy</code>) attributes connections from your proxies to the address they forward in <code>x-forwarded-for</code>, read from the right so that addresses the client wrote itself are never used. The header is ignored on connections from anywhere else.</td></tr>
+</table>
+
+<h2 id="limits">What it does not do</h2>
+<ul>
+<li><strong>Malicious receivers.</strong> A receiver can send crafted points. It cannot learn more than membership of items it chooses, but nothing proves it used its real set, and no cheap PSI can. This is why the quotas matter: they bound how much a receiver can probe. If you must trust nothing about receivers, use a protocol designed for malicious security.</li>
+<li><strong>Cardinality against a malicious receiver.</strong> <code>cardinality</code> hides which items matched only from a receiver that follows the protocol. A receiver that uses a different blind per item, instead of the one shared blind the mode needs, can try every inverse on the shuffled answer and learn exactly which of its items matched. The server cannot detect this. <code>allow_intersect = false</code> (<code>--no-intersect</code>) refuses the verified intersection call, which keeps honest clients to the count, but it does not stop this attack. If receivers must not learn the items, do not rely on cardinality mode against untrusted receivers.</li>
+<li><strong>Verification in cardinality mode.</strong> <code>cardinality</code> has no proofs, because the sender hides which answer belongs to which item, and the proof needs that pairing. A dishonest sender can make the count wrong, though it still cannot learn your items. Use <code>intersect</code> when the result must be trustworthy.</li>
+<li><strong>Dictionary attacks within the quota.</strong> Quotas limit the rate, not the information. A receiver allowed 50,000 items per hour can test 50,000 guesses per hour. Choose quotas against the size of the identifier space, and prefer high entropy identifiers or a secret salt shared by both parties.</li>
+<li><strong>Single item cardinality.</strong> A cardinality query for one item is a membership query. A cardinality query always reveals the count, which can be used in differencing attacks across queries.</li>
+<li><strong>Set changes with a fixed key.</strong> A stable key lets receivers compare setups taken at different times and see which elements were added or removed. With the default fresh key per set this is not possible, but the public key changes.</li>
+<li><strong>Authentication of the quota identity by IP.</strong> Without an authenticator and without mutual TLS the identity is the peer IP address (IPv6 grouped by /64; behind a proxy, the forwarded address if the proxy is in <code>trusted_proxies</code>), which clients behind a shared address such as a NAT share and which an attacker with many addresses or networks can multiply. The server logs a warning when a quota is set this way. Use tokens or certificates for quotas that must hold. The quota table holds 100,000 identities; when it is full of live windows an arbitrary entry is evicted rather than refusing new clients, and the evicted client starts a fresh window.</li>
+<li><strong>Fairness in <code>swap</code>.</strong> A peer can stop once it has its own result, so that you get none, and the two passes can use different sets. Compare the sizes you both print.</li>
+<li><strong>Wiping TLS keys.</strong> Secret scalars and key files are wiped from memory, but TLS private keys are also held by rustls and tonic, which keep their own copies.</li>
+<li><strong>Traffic analysis.</strong> Message sizes follow the set sizes unless padded. TLS does not hide them.</li>
+</ul>
+
+<h2 id="validation">How it was checked</h2>
+<table>
+<tr><th>Check</th><th>What it shows</th></tr>
+<tr><td>RFC 9497 test vectors (appendix A.1.2, three vectors including a batch of two)</td><td>Hash to group, blinding, evaluation, the DLEQ proof (byte for byte, with the RFC's fixed nonce), unblinding and the final output all match the standard.</td></tr>
+<tr><td>Interoperability with the independent <code>voprf</code> crate</td><td>Its client accepts our proofs, our receiver accepts its proofs, and the hash to group agrees.</td></tr>
+<tr><td>Property tests (<code>proptest</code>)</td><td>For random sets the protocol equals set intersection (and cardinality equals its size). Arbitrary bytes from a peer never panic. Corrupting any byte of a response is detected. This found a real panic with empty sets in cardinality mode, now fixed and covered by a regression test.</td></tr>
+<tr><td>Adversarial tests</td><td>Tampered, swapped, stripped or wrongly keyed proofs; wrong public keys; a dishonest gRPC server; invalid, identity and non canonical points; oversized, stale and unauthenticated requests; quotas (items and setup downloads), server and client timeouts and concurrency limits; empty and short reveal messages; clients that open a setup download and stop reading; disabled modes and the reveal call budget; mutual TLS with and without certificates; pinned server certificates; forwarded addresses from trusted and untrusted proxies; weak and duplicate tokens.</td></tr>
+<tr><td>Static checks</td><td><code>cargo clippy -- -D warnings</code>, <code>cargo fmt</code>, and CI runs <code>cargo deny</code> (advisories, licenses, sources) weekly.</td></tr>
+<tr><td>Python tests</td><td>The same behaviors through the bindings, including TLS and that the GIL is released during calls.</td></tr>
+</table>
+<p>This code has not had an independent audit. The standard, the dependencies and the tests give good reasons to trust the cryptographic core, but they are not a substitute for one. Review it against your own requirements before protecting real data, and report issues in the repository (see <a href="https://github.com/JSempereH/blindmatch/blob/main/SECURITY.md"><code>SECURITY.md</code></a>).</p>
+
+<h2>Deployment checklist</h2>
+<ol>
+<li>Run with TLS, and mutual TLS or tokens if receivers are known. Never expose <code>--insecure</code>.</li>
+<li>Set a quota and a small <code>max_request_size</code> sized to your identifier space.</li>
+<li>Decide whether a verified result is required (<code>intersect</code>) and turn off the mode you do not use (<code>--no-intersect</code> or <code>--no-cardinality</code>). Remember that only receivers who follow the protocol are restricted to the count: see the limits above.</li>
+<li>Give receivers the server public key and have them pin it, using a key file on the server so it is stable.</li>
+<li>Canonicalize items identically on both sides before use.</li>
+<li>Pad both sets if their sizes are sensitive.</li>
+<li>Collect the <code>blindmatch::audit</code> log and watch for denials.</li>
+</ol>
+
+<div class="pager"><a href="how-it-works.html">&larr; How it works</a><span></span></div>
+
+</main>
+<footer>MIT License. blindmatch is a small library; read the source, it fits in one sitting.</footer>
+</body>
+</html>

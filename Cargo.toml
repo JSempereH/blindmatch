@@ -1,0 +1,81 @@
+[package]
+name = "blindmatch"
+version.workspace = true
+edition = "2021"
+rust-version = "1.88"
+description = "Private Set Intersection (RFC 9497 VOPRF, verifiable) as a gRPC service and Rust library"
+license = "MIT"
+readme = "README.md"
+repository.workspace = true
+documentation = "https://jsempereh.github.io/blindmatch/"
+keywords = ["psi", "private-set-intersection", "oprf", "privacy", "cryptography"]
+categories = ["cryptography", "network-programming", "command-line-utilities"]
+# Only what building and testing the crate needs.
+include = [
+    "/src",
+    "/proto",
+    "/build.rs",
+    "/examples",
+    "/tests",
+    "/README.md",
+    "/LICENSE",
+    "/SECURITY.md",
+    "/CHANGELOG.md",
+]
+
+[lib]
+name = "blindmatch"
+path = "src/lib.rs"
+
+[[bin]]
+name = "blindmatch"
+path = "src/main.rs"
+
+[dependencies]
+clap = { version = "4.5.61", features = ["derive"] }
+curve25519-dalek = { version = "4.1.3", features = ["rand_core", "zeroize"] }
+hyper-util = { version = "0.1.21", features = ["tokio"] }
+prost = "0.14.1"
+rand = "0.8"
+rayon = "1.12.0"
+rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8.5"
+sha2 = "0.10.9"
+thiserror = "2.0.21"
+tokio = { version = "1.53.3", features = ["rt-multi-thread", "macros", "net", "signal", "sync"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12"] }
+tokio-stream = "0.1.19"
+tonic = { version = "0.14.5", features = ["tls-ring", "tls-native-roots"] }
+tonic-prost = "0.14.5"
+tower = { version = "0.5.3", features = ["util"] }
+tracing = "0.1.44"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter", "fmt"] }
+zeroize = "1.8.2"
+
+[build-dependencies]
+protoc-bin-vendored = "3.3.0"
+tonic-prost-build = "0.14.5"
+
+[dev-dependencies]
+hex = "0.4.3"
+proptest = "1.12.0"
+rcgen = "0.14.7"
+voprf = { version = "0.5.0", features = ["ristretto255", "alloc"] }
+
+# Elliptic curve arithmetic is unusably slow without optimizations, so build
+# dependencies optimized even in debug and test builds.
+[profile.dev.package."*"]
+opt-level = 3
+
+[profile.release]
+lto = true
+codegen-units = 1
+
+[workspace]
+members = [".", "bindings/python"]
+resolver = "2"
+
+# One version for the crate and the Python package (pyproject.toml reads it from here).
+[workspace.package]
+version = "0.1.0"
+repository = "https://github.com/JSempereH/blindmatch"
